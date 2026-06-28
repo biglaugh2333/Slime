@@ -20,15 +20,7 @@ export class Bubble {
     this.params = structuredClone(initialParams);
     this.envMap = envMap;
 
-    this.geometry = new THREE.SphereGeometry(
-      RADIUS,
-      128,
-      64,
-      0,
-      Math.PI * 2,
-      0,
-      Math.PI / 2,
-    );
+    this.geometry = new THREE.SphereGeometry(RADIUS, 128, 64);
 
     this.uniforms = {
       uPos0: { value: new THREE.Vector3(0, 999, 0) },
@@ -81,30 +73,6 @@ export class Bubble {
 
     this.material = this.createDomeMaterial();
 
-    const bv = this.params.visual;
-    this.baseMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(RADIUS * 1.04, 64),
-      new THREE.MeshPhysicalMaterial({
-        color: 0xffffff,
-        metalness: 0,
-        roughness: bv.roughness * 1.1,
-        transmission: bv.transmission * 0.92,
-        thickness: bv.thickness * 2,
-        ior: bv.ior,
-        clearcoat: bv.clearcoat * 0.5,
-        clearcoatRoughness: bv.clearcoatRoughness,
-        attenuationColor: new THREE.Color(bv.plasticColor),
-        attenuationDistance: bv.attenuationDistance * 0.8,
-        transparent: true,
-        opacity: 1,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-    this.baseMesh.rotation.x = -Math.PI / 2;
-    this.baseMesh.position.y = -0.005;
-    this.baseMesh.receiveShadow = true;
-
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
@@ -123,6 +91,18 @@ export class Bubble {
     this.capMesh.renderOrder = 2;
     this.mesh.add(this.capMesh);
 
+    this.bottomCapMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(APEX_CAP_RADIUS, 32),
+      this.material,
+    );
+    this.bottomCapMesh.rotation.x = Math.PI / 2;
+    this.bottomCapMesh.position.y = -RADIUS;
+    this.bottomCapMesh.castShadow = true;
+    this.bottomCapMesh.receiveShadow = true;
+    this.bottomCapMesh.frustumCulled = false;
+    this.bottomCapMesh.renderOrder = 2;
+    this.mesh.add(this.bottomCapMesh);
+
     this.hitMesh = new THREE.Mesh(
       this.geometry,
       new THREE.MeshBasicMaterial({
@@ -133,7 +113,6 @@ export class Bubble {
       }),
     );
 
-    this.group.add(this.baseMesh);
     this.group.add(this.mesh);
     this.group.add(this.hitMesh);
 
@@ -185,17 +164,31 @@ export class Bubble {
     });
 
     material.onBeforeCompile = (shader) => this.bindDeformShader(shader);
-    material.customProgramCacheKey = () => 'bubble-deform-v19f-xz-field';
+    material.customProgramCacheKey = () => 'bubble-deform-v20-slime-sphere';
 
     const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     depthMat.onBeforeCompile = (shader) => {
       applyBubbleDeform(shader);
       bindDeformUniforms(shader, this.uniforms);
     };
-    depthMat.customProgramCacheKey = () => 'bubble-deform-depth-v19f-xz-field';
+    depthMat.customProgramCacheKey = () => 'bubble-deform-depth-v20-slime-sphere';
     material.customDepthMaterial = depthMat;
 
     return material;
+  }
+
+  applySlimeTransform(visual) {
+    const flatY = THREE.MathUtils.mapLinear(visual.domeFlatten, 0.55, 1.0, 0.72, 0.58);
+    const groundY = RADIUS * flatY;
+
+    if (this.mesh) {
+      this.mesh.scale.set(1, flatY, 1);
+      this.mesh.position.y = groundY;
+    }
+    if (this.hitMesh) {
+      this.hitMesh.scale.set(1, flatY, 1);
+      this.hitMesh.position.y = groundY;
+    }
   }
 
   applyVisualParams(visual) {
@@ -223,9 +216,7 @@ export class Bubble {
       m.normalMap = null;
     }
 
-    const flatY = THREE.MathUtils.mapLinear(visual.domeFlatten, 0.55, 1.0, 1.0, 0.55);
-    if (this.mesh) this.mesh.scale.set(1, flatY, 1);
-    if (this.hitMesh) this.hitMesh.scale.set(1, flatY, 1);
+    this.applySlimeTransform(visual);
 
     if (visual.envMapIntensity > 0.001 && this.envMap) {
       m.envMap = this.envMap;
@@ -240,19 +231,6 @@ export class Bubble {
 
     this.uniforms.uFresnelEdge.value = visual.fresnelEdge;
     this.uniforms.uFresnelPower.value = visual.fresnelPower;
-
-    const base = this.baseMesh?.material;
-    if (base) {
-      base.roughness = visual.roughness * 1.1;
-      base.transmission = visual.transmission * 0.92;
-      base.thickness = visual.thickness * 2;
-      base.ior = visual.ior;
-      base.clearcoat = visual.clearcoat * 0.5;
-      base.clearcoatRoughness = visual.clearcoatRoughness;
-      base.attenuationColor.setHex(visual.plasticColor);
-      base.attenuationDistance = visual.attenuationDistance * 0.8;
-      base.needsUpdate = true;
-    }
   }
 
   setRimLightDir(worldPosition) {

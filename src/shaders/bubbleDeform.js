@@ -120,8 +120,12 @@ vec3 bubbleSurfaceTangent(vec3 surfNormal) {
   return normalize(tangent);
 }
 
+float bubbleHeightFromBottom(float y) {
+  return (y + uDomeRadius) / max(2.0 * uDomeRadius, 0.001);
+}
+
 float bubbleVolumeBulgeMask(float y, float influence) {
-  float heightMask = smoothstep(0.04, 0.42, y / max(uDomeRadius, 0.001));
+  float heightMask = smoothstep(0.02, 0.48, bubbleHeightFromBottom(y));
   float pressMask = influence * 0.88;
   return max(heightMask, pressMask);
 }

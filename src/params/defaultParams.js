@@ -1,4 +1,4 @@
-/** v19: volume preserve bulge (phase1 s1+s2) + segment SDF trail */
+/** v20: Q-slime full sphere + volume bulge + XZ press field */
 export const DEFAULT_PARAMS = {
   visual: {
     transmission: 0.94,
@@ -14,7 +14,7 @@ export const DEFAULT_PARAMS = {
     roughness: 0.28,
     specularIntensity: 0.72,
     normalIntensity: 0.03,
-    domeFlatten: 0.74,
+    domeFlatten: 0.72,
     envMapIntensity: 0.18,
     aoIntensity: 0.32,
     fresnelEdge: 0.06,
@@ -61,7 +61,7 @@ export const DEFAULT_PARAMS = {
 
 export const PARAM_SCHEMA = {
   visual: [
-    { key: 'domeFlatten', label: '穹顶扁平度', min: 0.55, max: 1, step: 0.01, priority: 'high' },
+    { key: 'domeFlatten', label: '史莱姆扁度', min: 0.55, max: 1, step: 0.01, priority: 'high' },
     { key: 'thickness', label: '薄膜厚度', min: 0, max: 0.3, step: 0.005, priority: 'high' },
     { key: 'ior', label: '折射率 (张力感)', min: 1.0, max: 1.6, step: 0.01, priority: 'high' },
     { key: 'clearcoat', label: '清漆层 (越低越松弛)', min: 0, max: 1, step: 0.01, priority: 'high' },

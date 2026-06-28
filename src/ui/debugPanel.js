@@ -1,5 +1,11 @@
 import { DEFAULT_PARAMS, PARAM_SCHEMA, linkedDamping } from '../params/defaultParams.js';
-import { saveParams, clearSavedParams } from '../params/paramStorage.js';
+import {
+  saveParams,
+  saveParamsNow,
+  clearSavedParams,
+  parseParamsFile,
+  downloadParamsFile,
+} from '../params/paramStorage.js';
 
 function formatValue(value, step) {
   const decimals = String(step).includes('.') ? String(step).split('.')[1].length : 0;
@@ -96,9 +102,19 @@ function createToggleRow(label, checked, onChange) {
   return { row, input };
 }
 
+function createActionButton(label, className) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = className;
+  btn.textContent = label;
+  return btn;
+}
+
 export function createDebugPanel({ bubble, renderer, onVisualChange }) {
   const panel = document.getElementById('panel');
   const controls = { visual: {}, interaction: {} };
+  let autoToggle = null;
+  let fileStatusEl = null;
 
   const priorityOrder = { high: 0, medium: 1, low: 2 };
   const sortSchema = (items) => [...items].sort(
@@ -123,6 +139,12 @@ export function createDebugPanel({ bubble, renderer, onVisualChange }) {
     saveParams(bubble.getParams());
   }
 
+  function setFileStatus(message, isError = false) {
+    if (!fileStatusEl) return;
+    fileStatusEl.textContent = message;
+    fileStatusEl.classList.toggle('panel-file-status-error', isError);
+  }
+
   function refreshLinkedUI() {
     const p = bubble.getParams();
     const thicknessDisabled = p.visual.transmission < 0.15;
@@ -141,6 +163,90 @@ export function createDebugPanel({ bubble, renderer, onVisualChange }) {
       }
     }
   }
+
+  function syncPanelFromParams(params) {
+    for (const schema of PARAM_SCHEMA.visual) {
+      const ctrl = controls.visual[schema.key];
+      if (!ctrl) continue;
+      const v = params.visual[schema.key];
+      if (schema.type === 'color') {
+        ctrl.input.value = hexToInput(v);
+        ctrl.val.textContent = hexToInput(v);
+      } else {
+        ctrl.input.value = v;
+        ctrl.val.textContent = formatValue(v, schema.step);
+      }
+    }
+
+    for (const schema of PARAM_SCHEMA.interaction) {
+      const ctrl = controls.interaction[schema.key];
+      if (!ctrl) continue;
+      const v = params.interaction[schema.key];
+      ctrl.input.value = v;
+      ctrl.val.textContent = formatValue(v, schema.step);
+    }
+
+    if (autoToggle) {
+      autoToggle.input.checked = params.interaction.autoDamping;
+    }
+    refreshLinkedUI();
+  }
+
+  async function applyParams(params, { immediateSave = true } = {}) {
+    bubble.params = structuredClone(params);
+    bubble.applyVisualParams(bubble.params.visual);
+    bubble.applyInteractionParams(bubble.params.interaction);
+    syncPanelFromParams(bubble.params);
+    notifyVisual();
+
+    if (immediateSave) {
+      await saveParamsNow(bubble.getParams());
+    } else {
+      persist();
+    }
+  }
+
+  const fileSection = addSection('参数文件');
+  const fileActions = document.createElement('div');
+  fileActions.className = 'panel-file-actions';
+
+  const importInput = document.createElement('input');
+  importInput.type = 'file';
+  importInput.accept = '.json,application/json';
+  importInput.className = 'panel-file-input';
+
+  const importBtn = createActionButton('导入 params.json', 'panel-btn');
+  importBtn.addEventListener('click', () => importInput.click());
+
+  importInput.addEventListener('change', async () => {
+    const file = importInput.files?.[0];
+    importInput.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const params = parseParamsFile(text);
+      await applyParams(params);
+      setFileStatus(`已应用 ${file.name}`);
+    } catch (err) {
+      console.error('[params] import failed', err);
+      setFileStatus('导入失败：文件格式无效', true);
+    }
+  });
+
+  const exportBtn = createActionButton('导出 params.json', 'panel-btn panel-btn-secondary');
+  exportBtn.addEventListener('click', () => {
+    downloadParamsFile(bubble.getParams());
+    setFileStatus('已下载当前参数');
+  });
+
+  fileActions.append(importBtn, exportBtn);
+  fileSection.appendChild(fileActions);
+
+  fileStatusEl = document.createElement('p');
+  fileStatusEl.className = 'panel-file-status';
+  fileStatusEl.textContent = '开发模式下修改会自动写入 public/params.json';
+  fileSection.appendChild(fileStatusEl);
 
   const visualSection = addSection('视觉效果');
   for (const schema of sortSchema(PARAM_SCHEMA.visual)) {
@@ -187,45 +293,18 @@ export function createDebugPanel({ bubble, renderer, onVisualChange }) {
     interactSection.appendChild(ctrl.row);
   }
 
-  const autoToggle = createToggleRow('自动阻尼联动', bubble.getParams().interaction.autoDamping, (on) => {
+  autoToggle = createToggleRow('自动阻尼联动', bubble.getParams().interaction.autoDamping, (on) => {
     bubble.setParam('interaction', 'autoDamping', on);
     refreshLinkedUI();
     persist();
   });
   interactSection.appendChild(autoToggle.row);
 
-  const resetBtn = document.createElement('button');
-  resetBtn.className = 'panel-reset';
-  resetBtn.textContent = '恢复默认';
-  resetBtn.addEventListener('click', () => {
-    bubble.params = structuredClone(DEFAULT_PARAMS);
-    bubble.applyVisualParams(bubble.params.visual);
-    bubble.applyInteractionParams(bubble.params.interaction);
-    notifyVisual();
-
-    for (const schema of PARAM_SCHEMA.visual) {
-      const ctrl = controls.visual[schema.key];
-      if (!ctrl) continue;
-      const v = DEFAULT_PARAMS.visual[schema.key];
-      if (schema.type === 'color') {
-        ctrl.input.value = hexToInput(v);
-        ctrl.val.textContent = hexToInput(v);
-      } else {
-        ctrl.input.value = v;
-        ctrl.val.textContent = formatValue(v, schema.step);
-      }
-    }
-    for (const schema of PARAM_SCHEMA.interaction) {
-      const ctrl = controls.interaction[schema.key];
-      if (!ctrl) continue;
-      const v = DEFAULT_PARAMS.interaction[schema.key];
-      ctrl.input.value = v;
-      ctrl.val.textContent = formatValue(v, schema.step);
-    }
-    autoToggle.input.checked = DEFAULT_PARAMS.interaction.autoDamping;
-    refreshLinkedUI();
+  const resetBtn = createActionButton('恢复默认', 'panel-reset');
+  resetBtn.addEventListener('click', async () => {
     clearSavedParams();
-    saveParams(bubble.getParams());
+    await applyParams(structuredClone(DEFAULT_PARAMS));
+    setFileStatus('已恢复默认参数');
   });
   panel.appendChild(resetBtn);
 
