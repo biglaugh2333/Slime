@@ -1,5 +1,4 @@
 const FILM_PARS_VERTEX = /* glsl */ `
-uniform float uMaxPressDepth;
 varying float vBubbleInfl;
 varying float vBubbleRidge;
 varying float vWrinkleCreases;
@@ -31,9 +30,9 @@ export function applyBubbleFilmSurface(shader) {
   shader.vertexShader = shader.vertexShader
     .replace(`#include <common>`, `#include <common>\n${FILM_PARS_VERTEX}`)
     .replace(
-      `vec3 transformed = bubbleDeform(position, surfN, bubbleInfl);`,
+      `vec3 transformed = deformBubbleVertex(position);`,
       /* glsl */ `
-      vec3 transformed = bubbleDeform(position, surfN, bubbleInfl);
+      vec3 transformed = deformBubbleVertex(position);
       vBubbleInfl = bubbleInfl;
       vBubbleRidge = bubbleRidge(position);
       vDentDepth = bubbleInfl * uPressDepth / max(uMaxPressDepth, 0.001);

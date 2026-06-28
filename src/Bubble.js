@@ -11,6 +11,7 @@ import {
 import { DEFAULT_PARAMS, linkedDamping } from './params/defaultParams.js';
 
 const RADIUS = 2.4;
+const APEX_CAP_RADIUS = RADIUS * 0.09;
 const FAR_HIT_Y = 500;
 
 export class Bubble {
@@ -55,6 +56,9 @@ export class Bubble {
       uRidgeNoise: { value: this.params.interaction.ridgeNoise ?? 0.28 },
       uWrinkleFreqT: { value: this.params.interaction.wrinkleFreqT ?? 12 },
       uWrinkleFreqD: { value: this.params.interaction.wrinkleFreqD ?? 22 },
+      uVolumeFactor: { value: this.params.interaction.volumeFactor ?? 0.68 },
+      uFieldYScale: { value: this.params.interaction.fieldYScale ?? 0 },
+      uDomeRadius: { value: RADIUS },
       uWrinkleShade: { value: this.params.interaction.wrinkleShade ?? 0.42 },
       uWrinkleHighlight: { value: this.params.interaction.wrinkleHighlight ?? 0.14 },
       uRidgeSpecular: { value: this.params.interaction.ridgeSpecular },
@@ -106,6 +110,18 @@ export class Bubble {
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
+
+    this.capMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(APEX_CAP_RADIUS, 32),
+      this.material,
+    );
+    this.capMesh.rotation.x = -Math.PI / 2;
+    this.capMesh.position.y = RADIUS;
+    this.capMesh.castShadow = true;
+    this.capMesh.receiveShadow = true;
+    this.capMesh.frustumCulled = false;
+    this.capMesh.renderOrder = 2;
+    this.mesh.add(this.capMesh);
 
     this.hitMesh = new THREE.Mesh(
       this.geometry,
@@ -169,14 +185,14 @@ export class Bubble {
     });
 
     material.onBeforeCompile = (shader) => this.bindDeformShader(shader);
-    material.customProgramCacheKey = () => 'bubble-deform-v18-segment-sdf';
+    material.customProgramCacheKey = () => 'bubble-deform-v19f-xz-field';
 
     const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     depthMat.onBeforeCompile = (shader) => {
       applyBubbleDeform(shader);
       bindDeformUniforms(shader, this.uniforms);
     };
-    depthMat.customProgramCacheKey = () => 'bubble-deform-depth-v18-segment-sdf';
+    depthMat.customProgramCacheKey = () => 'bubble-deform-depth-v19f-xz-field';
     material.customDepthMaterial = depthMat;
 
     return material;
@@ -268,6 +284,8 @@ export class Bubble {
     this.uniforms.uRidgeNoise.value = interaction.ridgeNoise ?? 0.28;
     this.uniforms.uWrinkleFreqT.value = interaction.wrinkleFreqT ?? 12;
     this.uniforms.uWrinkleFreqD.value = interaction.wrinkleFreqD ?? 22;
+    this.uniforms.uVolumeFactor.value = interaction.volumeFactor ?? 0.68;
+    this.uniforms.uFieldYScale.value = interaction.fieldYScale ?? 0;
     this.uniforms.uWrinkleShade.value = interaction.wrinkleShade ?? 0.42;
     this.uniforms.uWrinkleHighlight.value = interaction.wrinkleHighlight ?? 0.14;
     this.uniforms.uRidgeSpecular.value = interaction.ridgeSpecular;

@@ -14,24 +14,45 @@ uniform float uNoiseScale;
 uniform float uRidgeNoise;
 uniform float uWrinkleFreqT;
 uniform float uWrinkleFreqD;
+uniform float uVolumeFactor;
+uniform float uDomeRadius;
+uniform float uMaxPressDepth;
+uniform float uFieldYScale;
 
 float bubbleEdgeRadius() {
   return uRadius * max(uDeformSmooth, 0.5);
 }
 
 void bubbleSegmentField(vec3 p, out float tAlong, out float lateralDist) {
-  vec2 a = uPos0.xz;
-  vec2 b = uPos1.xz;
-  vec2 pt = p.xz;
-  vec2 ab = b - a;
-  float lenSq = dot(ab, ab);
+  vec3 a = uPos0;
+  vec3 b = uPos1;
+  vec2 aXZ = a.xz;
+  vec2 bXZ = b.xz;
+  vec2 pXZ = p.xz;
+  vec2 abXZ = bXZ - aXZ;
+  float lenSqXZ = dot(abXZ, abXZ);
   float t = 0.0;
-  if (lenSq > 1.0e-6) {
-    t = clamp(dot(pt - a, ab) / lenSq, 0.0, 1.0);
+  if (lenSqXZ > 1.0e-6) {
+    t = clamp(dot(pXZ - aXZ, abXZ) / lenSqXZ, 0.0, 1.0);
   }
-  vec2 closest = a + ab * t;
-  lateralDist = length(pt - closest);
-  float segLen = sqrt(lenSq);
+  vec2 closestXZ = aXZ + abXZ * t;
+  float distXZ = length(pXZ - closestXZ);
+
+  vec3 ab = b - a;
+  float lenSq = dot(ab, ab);
+  float t3D = 0.0;
+  if (lenSq > 1.0e-6) {
+    t3D = clamp(dot(p - a, ab) / lenSq, 0.0, 1.0);
+  }
+  vec3 closest3D = a + ab * t3D;
+  vec3 delta3D = p - closest3D;
+  delta3D.y *= max(uFieldYScale, 0.001);
+  float dist3D = length(delta3D);
+
+  float localize = clamp(uFieldYScale, 0.0, 1.0);
+  lateralDist = mix(distXZ, dist3D, localize);
+
+  float segLen = sqrt(lenSqXZ);
   float edge = bubbleEdgeRadius();
   tAlong = t * segLen / max(edge, 0.001);
 }
@@ -89,14 +110,23 @@ float bubbleWrinklePhase(vec3 p) {
 }
 
 vec3 bubbleSurfaceTangent(vec3 surfNormal) {
-  vec3 tangent = normalize(cross(surfNormal, vec3(0.0, 1.0, 0.0)));
+  vec3 helperUp = abs(surfNormal.y) > 0.999
+    ? vec3(1.0, 0.0, 0.0)
+    : vec3(0.0, 1.0, 0.0);
+  vec3 tangent = cross(surfNormal, helperUp);
   if (dot(tangent, tangent) < 0.0001) {
-    tangent = normalize(cross(surfNormal, vec3(1.0, 0.0, 0.0)));
+    tangent = cross(surfNormal, vec3(0.0, 0.0, 1.0));
   }
-  return tangent;
+  return normalize(tangent);
 }
 
-vec3 bubbleDeform(vec3 p, vec3 surfNormal, float influence) {
+float bubbleVolumeBulgeMask(float y, float influence) {
+  float heightMask = smoothstep(0.04, 0.42, y / max(uDomeRadius, 0.001));
+  float pressMask = influence * 0.88;
+  return max(heightMask, pressMask);
+}
+
+vec3 bubblePressDeform(vec3 p, vec3 surfNormal, float influence) {
   float ridge = bubbleRidge(p);
   float dent = influence * uPressDepth;
   float bulge = ridge * uPressDepth * uRidgeHeight;
@@ -112,6 +142,28 @@ vec3 bubbleDeform(vec3 p, vec3 surfNormal, float influence) {
 
   return p - surfNormal * dent + surfNormal * bulge
     + tangent * wrinkle + surfNormal * (wrinkleRelief + noiseBump);
+}
+
+float bubbleVolumeBulgeFactor(vec3 p, float influence) {
+  if (uPressDepth <= 0.0001 || uVolumeFactor <= 0.0001) return 0.0;
+
+  float squash = influence * uPressDepth;
+  float mask = bubbleVolumeBulgeMask(p.y, influence);
+  float localBulge = squash * uVolumeFactor * mask;
+
+  float globalWeight = clamp(uPressDepth / max(uMaxPressDepth, 0.001), 0.0, 1.0);
+  float globalBulge = globalWeight * uVolumeFactor * 0.28 * mask;
+
+  return localBulge + globalBulge;
+}
+
+vec3 deformBubbleVertex(vec3 p) {
+  float infl = bubbleInfluence(p);
+  vec3 baseNormal = normalize(p);
+  vec3 pressed = bubblePressDeform(p, baseNormal, infl);
+  float bulgeFactor = bubbleVolumeBulgeFactor(p, infl);
+  pressed.xz *= (1.0 + bulgeFactor);
+  return pressed;
 }
 `;
 
@@ -131,6 +183,10 @@ const DEFORM_UNIFORMS = [
   'uRidgeNoise',
   'uWrinkleFreqT',
   'uWrinkleFreqD',
+  'uVolumeFactor',
+  'uDomeRadius',
+  'uMaxPressDepth',
+  'uFieldYScale',
 ];
 
 export function bindDeformUniforms(shader, uniforms) {
@@ -154,17 +210,9 @@ export function applyBubbleDeform(shader) {
         vec3 tDir = bubbleSurfaceTangent(objectNormal);
         vec3 bDir = cross(objectNormal, tDir);
 
-        float i0 = bubbleInfluence(position);
-        float i1 = bubbleInfluence(position + tDir * eps);
-        float i2 = bubbleInfluence(position + bDir * eps);
-
-        vec3 n0 = objectNormal;
-        vec3 n1 = normalize(position + tDir * eps);
-        vec3 n2 = normalize(position + bDir * eps);
-
-        vec3 p0 = bubbleDeform(position, n0, i0);
-        vec3 p1 = bubbleDeform(position + tDir * eps, n1, i1);
-        vec3 p2 = bubbleDeform(position + bDir * eps, n2, i2);
+        vec3 p0 = deformBubbleVertex(position);
+        vec3 p1 = deformBubbleVertex(position + tDir * eps);
+        vec3 p2 = deformBubbleVertex(position + bDir * eps);
 
         vec3 deformedNormal = cross(p1 - p0, p2 - p0);
         if (dot(deformedNormal, deformedNormal) > 0.0001) {
@@ -177,8 +225,7 @@ export function applyBubbleDeform(shader) {
       `#include <begin_vertex>`,
       /* glsl */ `
       float bubbleInfl = bubbleInfluence(position);
-      vec3 surfN = normalize(vec3(normal.x, normal.y, normal.z));
-      vec3 transformed = bubbleDeform(position, surfN, bubbleInfl);
+      vec3 transformed = deformBubbleVertex(position);
       `,
     );
 }

@@ -1,4 +1,4 @@
-/** v18: segment SDF dent + trail wrinkles (path A) */
+/** v19: volume preserve bulge (phase1 s1+s2) + segment SDF trail */
 export const DEFAULT_PARAMS = {
   visual: {
     transmission: 0.94,
@@ -42,6 +42,8 @@ export const DEFAULT_PARAMS = {
     noiseScale: 1.6,
     ridgeNoise: 0.28,
     hitFollowSpeed: 14,
+    volumeFactor: 0.68,
+    fieldYScale: 0,
     trailFollowSpeed: 7,
     wrinkleFreqT: 12,
     wrinkleFreqD: 22,
@@ -86,6 +88,8 @@ export const PARAM_SCHEMA = {
   interaction: [
     { key: 'maxPressDepth', label: '按压深度', min: 0.1, max: 3, step: 0.05, priority: 'high' },
     { key: 'influenceRadius', label: '影响半径', min: 0.3, max: 4, step: 0.05, priority: 'high' },
+    { key: 'volumeFactor', label: '体积鼓起 (扁Q)', min: 0, max: 1.2, step: 0.02, priority: 'high' },
+    { key: 'fieldYScale', label: '场局部化 (0=上下贯通)', min: 0, max: 1, step: 0.02, priority: 'medium' },
     { key: 'hitFollowSpeed', label: '前点跟随速度', min: 4, max: 40, step: 1, priority: 'high' },
     { key: 'trailFollowSpeed', label: '拖尾跟随速度', min: 2, max: 24, step: 1, priority: 'high' },
     { key: 'wrinkleFreqT', label: '沿线褶皱频率', min: 4, max: 32, step: 1, priority: 'high' },
